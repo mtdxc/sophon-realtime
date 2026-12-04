@@ -35,7 +35,8 @@ SR = 16000
 FRAME = 320   # 20 ms
 
 
-def _f(env, k, d): return float(env.get(k, d))
+def _f(env, k, d): 
+    return float(env.get(k, d))
 
 
 class TurnConfig:
@@ -68,7 +69,8 @@ class TurnConfig:
 
 class TurnPolicy:
     def __init__(self, cfg=None, clock=time.monotonic):
-        self.c = cfg or TurnConfig.from_env(); self.now = clock
+        self.c = cfg or TurnConfig.from_env()
+        self.now = clock
         self.noise = 0.003; self.voiced = 0; self.in_utt = False; self.utt = []; self.pre = []
         self.speech_ms = 0.0; self.sil_ms = 0.0; self.next_check = 0; self.gen = 0
         self.asking = False; self.reply = None; self.pend = None; self.rem = np.zeros(0, np.float32); self.t_sil = 0.0; self.max_pf = 0.0
@@ -78,32 +80,60 @@ class TurnPolicy:
     def feed(self, x):
         """x: float32 samples. Returns the actions for this audio, in order."""
         c = self.c; out = []
-        x = np.concatenate([self.rem, x]); n = len(x) // FRAME; self.rem = x[n * FRAME:]
+        x = np.concatenate([self.rem, x])
+        # frame count
+        n = len(x) // FRAME
+        # save remain buffer
+        self.rem = x[n * FRAME:]
         for k in range(n):
-            f = x[k * FRAME:(k + 1) * FRAME]; r = float(np.sqrt(np.mean(f * f) + 1e-12)); v = r > max(c.vad_min, c.vad_k * self.noise)
+            f = x[k * FRAME:(k + 1) * FRAME]
+            r = float(np.sqrt(np.mean(f * f) + 1e-12))
+            # voice activity detection
+            v = r > max(c.vad_min, c.vad_k * self.noise)
             if not self.in_utt:
-                self.pre.append(f); self.pre = self.pre[-30:]
+                self.pre.append(f)
+                self.pre = self.pre[-30:]
                 if v:
                     self.voiced += 1
                     if self.voiced >= c.onset_fr:
-                        self.in_utt = True; self.utt = list(self.pre); self.pre = []; self.speech_ms = 60.0; self.sil_ms = 0.0; self.next_check = 0; self.gen += 1; self.max_pf = 0.0
-                        self.pend = None; self.side_utt = False; self.side_asked = False; self.side_wait = False; self.cut = None; self.side_why = None
+                        self.in_utt = True
+                        self.utt = list(self.pre)
+                        self.pre = []
+                        self.speech_ms = 60.0
+                        self.sil_ms = 0.0
+                        self.next_check = 0
+                        self.gen += 1
+                        self.max_pf = 0.0
+                        self.pend = None
+                        self.side_utt = False
+                        self.side_asked = False
+                        self.side_wait = False
+                        self.cut = None
+                        self.side_why = None
                         if self.reply is not None and self.reply.get("released") and c.barge_ms > 0:
                             self.pend = self.reply   # barge only once the voice lasts BARGE_MS; speech_started is held back too
                         else:
                             out.append(("speech_started",))
-                            if self.reply is not None and self.reply.get("released"): self._barge(out)
-                else: self.voiced = 0; self.noise = 0.98 * self.noise + 0.02 * min(r, 0.05)
+                            if self.reply is not None and self.reply.get("released"): 
+                                self._barge(out)
+                else: 
+                    self.voiced = 0
+                    self.noise = 0.98 * self.noise + 0.02 * min(r, 0.05)
                 continue
             self.utt.append(f)
             if v:
                 if self.sil_ms > 0:
                     self.gen += 1
-                    if self.reply is not None and not self.reply.get("released"): self._stop(out, "resumed")
-                self.speech_ms += 20; self.sil_ms = 0.0; self.next_check = 0
-                if self.speech_ms >= max(c.barge_ms, 200.0): out.append(("long_voice", self.gen, self.speech_ms))   # the engine stops a verbatim say the user talks over
+                    if self.reply is not None and not self.reply.get("released"): 
+                        self._stop(out, "resumed")
+                self.speech_ms += 20
+                self.sil_ms = 0.0
+                self.next_check = 0
+                if self.speech_ms >= max(c.barge_ms, 200.0): 
+                    out.append(("long_voice", self.gen, self.speech_ms))   # the engine stops a verbatim say the user talks over
                 if self.pend is not None and self.speech_ms >= c.barge_ms and c.side_gate and not self.side_asked:
-                    self.side_asked = True; self.side_wait = True   # side gate: ask first; the barge-in waits for the answer (answer_side)
+                    self.side_asked = True
+                    self.side_wait = True   # side gate: ask first; the barge-in waits for the answer (answer_side)
                     out.append(("ask_side", self.gen, list(self.utt), self.pend.get("said") or ""))
                 if self.pend is not None and self.speech_ms >= c.barge_ms and not self.side_wait:
                     out.append(("speech_started",))
@@ -113,27 +143,45 @@ class TurnPolicy:
                 if self.sil_ms == 0: self.t_sil = self.now()
                 self.sil_ms += 20
             if self.speech_ms < 120:
-                if self.sil_ms > 600: self.in_utt = False; self.voiced = 0; self.pend = None
+                if self.sil_ms > 600: 
+                    self.in_utt = False
+                    self.voiced = 0
+                    self.pend = None
                 continue
             sil = self.sil_ms / 1000
-            if self.reply is None and sil >= (c.spec_at if self.speech_ms >= c.long_s * 1000 else c.spec_short) and self.speech_ms >= c.spec_min * 1000: self._start(out)
+            if self.reply is None and sil >= (c.spec_at if self.speech_ms >= c.long_s * 1000 else c.spec_short) and self.speech_ms >= c.spec_min * 1000: 
+                self._start(out)
             if not self.asking and self.next_check < len(c.checks) and sil >= c.checks[self.next_check]:
-                thr = c.thrs[self.next_check]; self.next_check += 1; self.asking = True; out.append(("ask", thr, self.gen, list(self.utt)))
-            if sil >= c.fallback: self._release(out, "fallback")
+                thr = c.thrs[self.next_check]
+                self.next_check += 1
+                self.asking = True
+                out.append(("ask", thr, self.gen, list(self.utt)))
+            if sil >= c.fallback: 
+                self._release(out, "fallback")
         return out
 
     def answer(self, p, pb, thr, gen, ps=0.0, answered_before=True):
         """The turn question came back (p = P(finished), pb = P(backchannel), ps = P(side talk / background), 0 with the 4-option
         question); p=None if it failed. answered_before: the session has an answered turn (the side gate never drops a first turn). Returns actions."""
-        self.asking = False; out = []; c = self.c
-        if p is None: return out
+        self.asking = False
+        out = []
+        c = self.c
+        if p is None: 
+            return out
         self.max_pf = max(self.max_pf, p)
         if c.side_gate and gen == self.gen and self.in_utt:
             over = self.cut is not None or (self.reply is not None and self.reply.get("released"))   # this utterance came over a reply
-            if ps > p and (ps >= c.side_thr if over else (c.side_idle and ps >= c.side_thr_idle and answered_before)): self.side_utt = True; self.side_why = "side"
-            if c.bc_drop and over and pb >= c.side_thr and pb > p and pb > ps: self.side_utt = True; self.side_why = "backchannel"
-            if self.side_utt and c.side_resume: self._side_resume(out); return out
-        if gen == self.gen and self.in_utt and p >= thr: self._release(out, "model")
+            if ps > p and (ps >= c.side_thr if over else (c.side_idle and ps >= c.side_thr_idle and answered_before)): 
+                self.side_utt = True
+                self.side_why = "side"
+            if c.bc_drop and over and pb >= c.side_thr and pb > p and pb > ps: 
+                self.side_utt = True
+                self.side_why = "backchannel"
+            if self.side_utt and c.side_resume: 
+                self._side_resume(out)
+                return out
+        if gen == self.gen and self.in_utt and p >= thr: 
+            self._release(out, "model")
         return out
 
     def answer_side(self, p, ps, gen):
@@ -141,72 +189,123 @@ class TurnPolicy:
         out = []
         if gen != self.gen or not self.side_wait: return out
         self.side_wait = False
-        if p is not None and ps >= self.c.side_thr and ps > p: self.side_utt = True; self.side_why = "side_early"; self.pend = None
+        if p is not None and ps >= self.c.side_thr and ps > p: 
+            self.side_utt = True
+            self.side_why = "side_early"
+            self.pend = None
         if self.pend is not None and self.speech_ms >= self.c.barge_ms:
             out.append(("speech_started",))
-            if self.reply is self.pend: self._barge(out)
+            if self.reply is self.pend: 
+                self._barge(out)
             self.pend = None
         return out
 
     def release_now(self, why):
         """The client ends the turn (input_audio_buffer.commit, response.create while the user is speaking)."""
-        out = []; self._release(out, why); return out
+        out = [] 
+        self._release(out, why)
+        return out
 
     def start_external(self, r):
         """A reply that bypasses turn-taking (response.create, chat completions): r is already released."""
-        out = []; self._stop(out, "new_response"); self.reply = r; return out
+        out = []; 
+        self._stop(out, "new_response")
+        self.reply = r
+        return out
 
     def cancel(self, why):
-        out = []; self._stop(out, why); return out
+        out = []
+        self._stop(out, why)
+        return out
 
     def reply_done(self, r):
-        if self.reply is r: self.reply = None
+        if self.reply is r: 
+            self.reply = None
 
-    def frames(self): return list(self.utt)
+    def frames(self): 
+        return list(self.utt)
 
     # ---- internals --------------------------------------------------------------------------------------------------------
     def _stop(self, out, why):
-        r = self.reply; self.reply = None
-        if r is not None: out.append(("stop", r, why))
+        r = self.reply
+        self.reply = None
+        if r is not None: 
+            out.append(("stop", r, why))
 
     def _start(self, out):
-        r = dict(released=False, gen=self.gen, frames0=list(self.utt), t0=self.now()); self.reply = r; out.append(("start", r))
+        r = dict(released=False, gen=self.gen, frames0=list(self.utt), t0=self.now())
+        self.reply = r
+        out.append(("start", r))
 
     def _barge(self, out):
-        c = self.c; r0 = self.reply   # the user went on talking right after we took the turn: what they said before belongs to THIS utterance
+        c = self.c
+        r0 = self.reply   # the user went on talking right after we took the turn: what they said before belongs to THIS utterance
         if r0 is None: return
+
         if (((self.now() - r0.get("t_rel", 0)) < c.merge_t) if c.merge_t > 0 else (r0.get("sent", 0.0) < c.merge_s)) and r0.get("frames"):
-            self.utt = (r0["frames"] + self.utt)[-6000:]; r0["merged"] = True; self.speech_ms += 20.0 * len(r0["frames"])
-        if c.side_gate and c.side_resume and r0.get("released") and not r0.get("merged"): self.cut = dict(r=r0, t=self.now())
+            self.utt = (r0["frames"] + self.utt)[-6000:]
+            r0["merged"] = True
+            self.speech_ms += 20.0 * len(r0["frames"])
+        if c.side_gate and c.side_resume and r0.get("released") and not r0.get("merged"): 
+            self.cut = dict(r=r0, t=self.now())
         self._stop(out, "barge_in")
 
     def _release(self, out, why):
         c = self.c
         if not self.in_utt: return
         if c.side_gate and self.side_utt:
-            if c.side_resume: self._side_resume(out)
-            else: self._drop(out, "side_gate")
+            if c.side_resume: 
+                self._side_resume(out)
+            else: 
+                self._drop(out, "side_gate")
             return
+        
         if self.pend is not None:
             if self.reply is self.pend and self.speech_ms < c.barge_ms:
-                self._drop(out, why); return
-            self.pend = None; out.append(("speech_started",))   # the reply ended meanwhile: an ordinary new turn
+                self._drop(out, why)
+                return
+            self.pend = None
+            out.append(("speech_started",))   # the reply ended meanwhile: an ordinary new turn
+        
         if self.reply is None or self.reply["gen"] != self.gen:
-            if self.reply is not None: self._stop(out, "stale")
+            if self.reply is not None: 
+                self._stop(out, "stale")
             self._start(out)
-        r = self.reply; r["frames"] = list(self.utt); r["released"] = True; r["why_rel"] = why; r["t_rel"] = self.now(); r["wait"] = round(r["t_rel"] - self.t_sil, 3)
+        
+        r = self.reply; 
+        r["frames"] = list(self.utt); 
+        r["released"] = True; 
+        r["why_rel"] = why; 
+        r["t_rel"] = self.now(); 
+        r["wait"] = round(r["t_rel"] - self.t_sil, 3)
         out.append(("release", r, why))
-        self.in_utt = False; self.voiced = 0; self.utt = []; self.speech_ms = 0.0; self.sil_ms = 0.0; self.next_check = 0
-
+        self.in_utt = False; 
+        self.in_utt = False; 
+        self.voiced = 0; 
+        self.utt = []; 
+        self.speech_ms = 0.0; 
+        self.sil_ms = 0.0; 
+        self.next_check = 0
+    
     def _drop(self, out, why):
         out.append(("drop_short", why, self.speech_ms))
-        self.pend = None; self.in_utt = False; self.voiced = 0; self.utt = []; self.speech_ms = 0.0; self.sil_ms = 0.0; self.next_check = 0
+        self.pend = None
+        self.in_utt = False
+        self.voiced = 0
+        self.utt = []
+        self.speech_ms = 0.0
+        self.sil_ms = 0.0
+        self.next_check = 0
 
     def _side_resume(self, out):
         cut, self.cut = self.cut, None
-        if self.reply is not None and not self.reply.get("released"): self._stop(out, "side")
+        if self.reply is not None and not self.reply.get("released"): 
+            self._stop(out, "side")
         self._drop(out, "side_gate")
         said = ((cut or {}).get("r") or {}).get("said", "")
-        if not (cut and self.now() - cut["t"] < 15 and said.strip() and self.reply is None): return
-        now = self.now(); r = dict(released=True, gen=self.gen, resume_said=said, frames=[], why_rel="side_resume", t0=now, t_rel=now, wait=0.0)
-        self.reply = r; out.append(("resume", r, cut))
+        if not (cut and self.now() - cut["t"] < 15 and said.strip() and self.reply is None): 
+            return
+        now = self.now()
+        r = dict(released=True, gen=self.gen, resume_said=said, frames=[], why_rel="side_resume", t0=now, t_rel=now, wait=0.0)
+        self.reply = r
+        out.append(("resume", r, cut))
