@@ -30,11 +30,13 @@ class Echo:
             self.ref.extend(far.tolist())
             far = np.fromiter((self.ref.popleft() for _ in range(len(mic))), np.float32, len(mic))
         for s in range(0, len(mic), F):
-            fr = rtc.AudioFrame(_i16(far[s:s + F]), SR, 1, F); self.apm.process_reverse_stream(fr)
+            fr = rtc.AudioFrame(_i16(far[s:s + F]), SR, 1, F)
+            self.apm.process_reverse_stream(fr)
             try:
                 self.apm.set_stream_delay_ms(self.delay_ms)
             except RuntimeError:
                 pass                       # out-of-range warning only; never fatal
-            nf = rtc.AudioFrame(_i16(mic[s:s + F]), SR, 1, F); self.apm.process_stream(nf)
+            nf = rtc.AudioFrame(_i16(mic[s:s + F]), SR, 1, F)
+            self.apm.process_stream(nf)
             out[s:s + F] = np.frombuffer(nf.data, np.int16).astype(np.float32) / 32767
         return out

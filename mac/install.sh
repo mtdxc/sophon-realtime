@@ -5,14 +5,17 @@
 #   SOPHON_SRC=hf|ms bash install.sh    # force the weight source
 #   SIZE=4B bash install.sh             # the 4B model (16 GB Macs; faster, less knowledgeable). Default: 32B
 set -euo pipefail
-H="${SOPHON_HOME:-$HOME/sophon-mac}"; HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+H="${SOPHON_HOME:-$HOME/sophon-mac}";
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SIZE="${SIZE:-32B}"
 case "$SIZE" in
   32B|32b) SIZE=32B; REPO="Sophon-Realtime-32B-Flash-4bit-MLX"; MIN_GB=32; REC_GB=36; DISK_GB=30; USE_GB=26; DL_GB=24 ;;
   4B|4b)   SIZE=4B;  REPO="Sophon-Realtime-4B-Flash-MLX";       MIN_GB=16; REC_GB=24; DISK_GB=12; USE_GB=11; DL_GB=9 ;;
   *) echo "SIZE must be 32B or 4B" >&2; exit 1 ;;
 esac
-REPO_HF="adventists-ai/$REPO"; REPO_MS="AdventistsAI/$REPO"
+
+REPO_HF="adventists-ai/$REPO"; 
+REPO_MS="AdventistsAI/$REPO"
 M="$H/models"; [ "$SIZE" = 4B ] && M="$H/models-4b"   # each size has its own model folder, so both can be installed side by side
 say() { printf '\n==> %s\n' "$*"; }
 die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
@@ -54,7 +57,12 @@ fi
 # --- code ------------------------------------------------------------------------------------------------------------------------------
 say "Program files"
 mkdir -p "$H/app"
-for f in engine.py mlx_ear.py aec.py adapt.py live.py serve.py speaker.py system_prompt.json; do rm -f "$H/app/$f"; cp "$HERE/$f" "$H/app/$f"; chmod 644 "$H/app/$f"; done
+for f in engine.py mlx_ear.py aec.py adapt.py live.py serve.py speaker.py system_prompt.json; do 
+  rm -f "$H/app/$f"; 
+  cp "$HERE/$f" "$H/app/$f"; 
+  chmod 644 "$H/app/$f"; 
+done
+
 L=""; [ "$SIZE" = 4B ] && L="-4b"   # 32B keeps the old command names; 4B gets sophon-4b / sophon-4b-serve
 cat > "$H/sophon$L" <<EOS
 #!/bin/bash

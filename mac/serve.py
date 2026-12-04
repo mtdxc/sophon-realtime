@@ -8,14 +8,16 @@ The speaker model is WeSpeaker's voxceleb_resnet34_LM.onnx (CC BY 4.0, huggingfa
 import argparse, asyncio, collections, json, os, sys
 import numpy as np, websockets
 from scipy.signal import resample_poly
-HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.dirname(HERE)]
+HERE = os.path.dirname(os.path.abspath(__file__)); 
+sys.path[:0] = [HERE, os.path.dirname(HERE)]
 from engine import Brain, Session, SR
 from aec import Echo
 from adapt import InputGain, Playout
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--root", default=os.environ.get("SOPHON_MODELS", os.path.join(os.path.dirname(HERE), "models")))
-ap.add_argument("--lang", default="zh"); ap.add_argument("--voice", default="chelsie")
+ap.add_argument("--lang", default="zh"); 
+ap.add_argument("--voice", default="chelsie")
 ap.add_argument("--host", required=True, help="address to listen on; there is no authentication, so name one interface's address")
 ap.add_argument("--port", type=int, default=8765)
 ap.add_argument("--rate", type=int, default=24000, help="sample rate of the client's PCM16 audio, both directions")
@@ -49,7 +51,8 @@ busy = False
 
 def to_pcm(x):
     y = np.asarray(x, np.float32)
-    if a.rate != OUT_RATE: y = resample_poly(y, a.rate, OUT_RATE)
+    if a.rate != OUT_RATE: 
+        y = resample_poly(y, a.rate, OUT_RATE)
     return (np.clip(y, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
 
 
@@ -67,13 +70,18 @@ async def handle(ws):
         loop.call_soon_threadsafe(out.put_nowait, None if x is None else to_pcm(x))
 
     def log(m):
-        e = json.loads(m); ev = e.get("ev")
-        if a.log_events: print(m, flush=True)
-        if ev == "reply_start": st["replying"] = st["replied"] = st["fresh"] = True
+        e = json.loads(m); 
+        ev = e.get("ev")
+        if a.log_events: 
+            print(m, flush=True)
+        if ev == "reply_start": 
+            st["replying"] = st["replied"] = st["fresh"] = True
         elif ev == "reply_done":
             st["replying"] = False
-            if e.get("audio_s") and e.get("sec"): loop.call_soon_threadsafe(PL.observe_reply, e["audio_s"], e["sec"], bool(e.get("cancelled")))    # on the loop: the controller is not thread safe
-        if a.events: loop.call_soon_threadsafe(out.put_nowait, m)
+            if e.get("audio_s") and e.get("sec"): 
+                loop.call_soon_threadsafe(PL.observe_reply, e["audio_s"], e["sec"], bool(e.get("cancelled")))    # on the loop: the controller is not thread safe
+        if a.events: 
+            loop.call_soon_threadsafe(out.put_nowait, m)
 
     async def send():
         step = int(a.rate * FRAME_S) * 2                    # bytes in one frame
@@ -117,7 +125,8 @@ async def handle(ws):
         """Ends the conversation once nothing has happened for a while, so the device is back to waiting for its wake word
         and room audio (a television, other people) is no longer streamed to the model. Busy means: a reply being generated,
         sent or played, or the user speaking (for at most MAX_UTT_S, so continuous speech cannot hold it open)."""
-        idle_since = loop.time(); speaking_since = None
+        idle_since = loop.time(); 
+        speaking_since = None
         while True:
             await asyncio.sleep(0.25); now = loop.time()
             with sess.lock: speaking = sess.speech_ms > 0
@@ -125,9 +134,13 @@ async def handle(ws):
             user_busy = speaking_since is not None and now - speaking_since < MAX_UTT_S
             limit = a.followup if st["replied"] else a.first
             st["left"] = max(0.0, 1.0 - (now - idle_since) / limit) if limit > 0 else 1.0       # how much of the quiet before the conversation ends is left
-            if st["replying"] or st["pending"] or now < st["ends"] or user_busy: idle_since = now; st["left"] = 1.0; continue
+            if st["replying"] or st["pending"] or now < st["ends"] or user_busy: 
+                idle_since = now; 
+                st["left"] = 1.0; continue
             if limit > 0 and now - idle_since >= limit:
-                await ws.send(DISCONNECT); await ws.close(); return
+                await ws.send(DISCONNECT); 
+                await ws.close(); 
+                return
 
     echo = Echo(a.delay_ms) if a.talk_over and not a.no_aec else None          # needed only while the microphone is open during replies
     rec = ([], []) if a.dump_dir else None
@@ -143,8 +156,12 @@ async def handle(ws):
             n += 1
             if n % 2 == 0: gain.update()
             if a.log_events and n % 20 == 0:
-                print(json.dumps({"ev": "link", "rtt_p95_ms": round(sorted(PL.rtt)[int(0.95 * len(PL.rtt))] * 1000) if PL.rtt else None, "lead_s": round(PL.lead(), 2),
-                                  "hold_s": round(PL.hold(), 2), "gain": round(a.mic_gain if a.mic_gain is not None else gain.gain, 2)}), flush=True)
+                print(json.dumps({"ev": "link", 
+                    "rtt_p95_ms": round(sorted(PL.rtt)[int(0.95 * len(PL.rtt))] * 1000) if PL.rtt else None, 
+                    "lead_s": round(PL.lead(), 2),
+                    "hold_s": round(PL.hold(), 2), 
+                    "gain": round(a.mic_gain if a.mic_gain is not None else gain.gain, 2)
+                }), flush=True)
             await asyncio.sleep(0.5)
 
     def ring_state(now):
@@ -157,12 +174,18 @@ async def handle(ws):
     async def state_frames():
         shown = None
         while True:
-            state = ring_state(loop.time()); left = round(st.get("left", 1.0), 1) if state == "waiting" else 1.0
+            state = ring_state(loop.time()); 
+            left = round(st.get("left", 1.0), 1) if state == "waiting" else 1.0
             if (state, left) != shown:
-                shown = (state, left); await ws.send(json.dumps({"type": "state", "state": state, "left": left}))
+                shown = (state, left); 
+                await ws.send(json.dumps({"type": "state", "state": state, "left": left}))
             await asyncio.sleep(0.1)
 
-    sess = Session(brain, play, log=log, speaker=speaker, speaker_thr=a.speaker_threshold, dump_dir=a.dump_dir); sender = asyncio.ensure_future(send()); dog = asyncio.ensure_future(watchdog()); prober = asyncio.ensure_future(probe_link()); stater = asyncio.ensure_future(state_frames()) if a.state else None; buf = np.zeros(0, np.float32)
+    sess = Session(brain, play, log=log, speaker=speaker, speaker_thr=a.speaker_threshold, dump_dir=a.dump_dir); 
+    sender = asyncio.ensure_future(send()); 
+    dog = asyncio.ensure_future(watchdog()); 
+    prober = asyncio.ensure_future(probe_link()); 
+    stater = asyncio.ensure_future(state_frames()) if a.state else None; buf = np.zeros(0, np.float32)
     try:
         async for m in ws:
             if isinstance(m, str):
@@ -208,7 +231,8 @@ if os.path.exists(a.speaker_model):
     from speaker import Speaker
     speaker = Speaker(a.speaker_model)
 print("Loading the model (first time ~1 min)...", flush=True)
-brain = Brain(a.root, lang=a.lang, voice=a.voice, sys_prompt=os.path.join(HERE, "system_prompt.json")); brain.warmup()
+brain = Brain(a.root, lang=a.lang, voice=a.voice, sys_prompt=os.path.join(HERE, "system_prompt.json")); 
+brain.warmup()
 try:
     asyncio.run(main())
 except KeyboardInterrupt:

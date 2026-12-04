@@ -12,11 +12,17 @@ from mlx_ear import load_ear, embed_audio
 
 SR = 16000; AUD = 151669; LET = "ABCDEFGHIJ"
 MINI_AB = {"zh": "用户说完了吗？A. 说完了 B. 没说完 只答字母。", "en": "Has the user finished? A. finished B. not finished Letter only."}
-STREAM_S = float(__import__("os").environ.get("SOPHON_STREAM_S", "0.08"))   # talker chunk length
-FIRST_MS = int(__import__("os").environ.get("SOPHON_FIRST_MS", "20"))       # first turn question after this much silence
-CHECKS = [0.2, 0.35, 0.5, 0.8, 1.3, 2.0]; THRS = [0.95, 0.85, 0.7, 0.5, 0.35, 0.25]; FALLBACK_S = 2.0; MERGE_WINDOW = 2.0
+STREAM_S = float(os.environ.get("SOPHON_STREAM_S", "0.08"))   # talker chunk length
+FIRST_MS = int(os.environ.get("SOPHON_FIRST_MS", "20"))       # first turn question after this much silence
+CHECKS = [0.2, 0.35, 0.5, 0.8, 1.3, 2.0]; 
+THRS = [0.95, 0.85, 0.7, 0.5, 0.35, 0.25]; 
+FALLBACK_S = 2.0; 
+MERGE_WINDOW = 2.0
 SHARED = True        # turn question inside the reply context (one shared prefix); False = the server plugin's separate prompt
-HIST_TURNS = 8; HIST_SEC = 120.0; LEAD = int(__import__("os").environ.get("SOPHON_LEAD", "3")); MAX_REPLY_TOK = 400
+HIST_TURNS = 8; 
+HIST_SEC = 120.0; 
+LEAD = int(os.environ.get("SOPHON_LEAD", "3")); 
+MAX_REPLY_TOK = 400
 SPK_CHECK_MS = 900          # speech this long is compared with the owner's voice (a shorter stretch gives too noisy an embedding)
 OWNER_N = 5                 # the owner's voice is the mean of up to this many of their utterances
 BYSTANDER_QUIET_MS = 600    # after speech that is not the owner's, input is ignored until the room has been this quiet
@@ -34,43 +40,56 @@ TPL = {"en": ("Question: {q}", "Options:", "Answer with only the letter of the c
 def perm_of(qid, opts, seed=0):
     key = "\x1f".join([qid, "\x1e".join(opts), str(seed)]).encode()
     rng = random.Random(int.from_bytes(hashlib.blake2b(key, digest_size=8).digest(), "big"))
-    p = list(range(len(opts))); rng.shuffle(p); return p
+    p = list(range(len(opts)))
+    rng.shuffle(p)
+    return p
 
 
 def turn_question(lang, said):
-    q, opts = TURN_Q[lang]; tq, to, ti, head, sd = TPL[lang]; p = perm_of("turn", opts)
+    q, opts = TURN_Q[lang]; tq, to, ti, head, sd = TPL[lang]
+    p = perm_of("turn", opts)
     s = " ".join((said or "").split())[-300:]
     text = (sd.format(c=s) + "\n\n" if s else "") + head + "\n\n" + "\n".join([tq.format(q=q), "", to] + [f"{LET[i]}. {opts[j]}" for i, j in enumerate(p)] + ["", ti])
     return text, p
 
 
-POINT = {"[laughter]", "[breath]", "[sigh]", "[cough]", "[quick_breath]"}; SPAN = {"laughter", "strong"}
+POINT = {"[laughter]", "[breath]", "[sigh]", "[cough]", "[quick_breath]"}; 
+SPAN = {"laughter", "strong"}
 CLOSE = {"[": "]", "<": ">", "(": ")", "（": "）", "【": "】"}
 
 
 def tag_clean(s, final):
     """= proc.tag_clean: keep whitelisted sound tags, drop stage directions and markdown."""
-    out = []; open_ = []; buf = s
+    out = []
+    open_ = []
+    buf = s
 
     def emit_tag(t):
         m = re.fullmatch(r"<(/?)([a-z_\-]+)>", t)
         if t in POINT:
-            out.append(t); return
+            out.append(t)
+            return
         if m and m.group(2) in SPAN:
             name = m.group(2)
             if not m.group(1):
-                if name not in open_: open_.append(name); out.append(t)
+                if name not in open_: open_.append(name)
+                out.append(t)
             elif name in open_:
-                open_.remove(name); out.append(t)
+                open_.remove(name)
+                out.append(t)
 
     def text(v):
         v = v.replace("→", ", so ").replace("⇒", ", so ").replace("≥", " at least ").replace("≤", " at most ")
         if "strong" in open_:
             m = re.search(r"[，。！？、,.!?;；:：]", v)
             if m:
-                if m.start(): out.append(v[:m.start()])
-                out.append("</strong>"); open_.remove("strong"); v = v[m.start():]
-        if v: out.append(v)
+                if m.start(): 
+                    out.append(v[:m.start()])
+                out.append("</strong>")
+                open_.remove("strong")
+                v = v[m.start():]
+        if v: 
+            out.append(v)
 
     while buf:
         idx = [k for k in (buf.find(c) for c in list(CLOSE) + ["*", "#", "`"]) if k >= 0]
@@ -81,19 +100,23 @@ def tag_clean(s, final):
             text(buf[:i]); buf = buf[i:]
         c = buf[0]
         if c in "*#`":
-            buf = buf[1:]; continue
+            buf = buf[1:]; 
+            continue
         j = buf.find(CLOSE[c], 1)
         if j < 0:
             if len(buf) > 40:
-                buf = buf[1:]; continue
+                buf = buf[1:]; 
+                continue
             break
         tok, buf = buf[:j + 1], buf[j + 1:]
         if c in "[<": emit_tag(tok)
     if final:
         if buf:
             t = re.sub(r"[\[<(（【].*$", "", buf)
-            if t: text(t)
-        for name in reversed(open_): out.append(f"</{name}>")
+            if t: 
+                text(t)
+        for name in reversed(open_): 
+            out.append(f"</{name}>")
     return "".join(out)
 
 

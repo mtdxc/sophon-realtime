@@ -1,7 +1,8 @@
 """Speaker embeddings (WeSpeaker ResNet34, ONNX): tells whether two stretches of speech come from the same voice, so that a
 television or a bystander is not taken for the person who woke the device. Input is 16 kHz mono float32 audio; the model wants
 Kaldi-style 80-bin log mel filterbank features with the mean removed, computed here with numpy."""
-import numpy as np, onnxruntime as ort
+import numpy as np
+import onnxruntime as ort
 
 SR = 16000
 MIN_S = 0.8                     # shorter speech gives an embedding too noisy to compare

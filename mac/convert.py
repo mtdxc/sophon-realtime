@@ -11,19 +11,29 @@ projector + feature-extractor config), talker/ (moved or linked), voices/*.npy."
 import argparse, glob, io, json, os, pickle, shutil, sys, zipfile
 import numpy as np, mlx.core as mx
 
-ap = argparse.ArgumentParser(); ap.add_argument("src"); ap.add_argument("dst"); ap.add_argument("--delete-src", action="store_true")
+ap = argparse.ArgumentParser(); 
+ap.add_argument("src"); 
+ap.add_argument("dst"); 
+ap.add_argument("--delete-src", action="store_true")
 ap.add_argument("--bits", type=int, default=8, help="bf16 (4B) thinker only: quantization bits for the language model")
-a = ap.parse_args(); SRC = os.path.join(a.src, "thinker"); DST = a.dst; os.makedirs(DST, exist_ok=True)
+
+a = ap.parse_args(); 
+SRC = os.path.join(a.src, "thinker"); 
+DST = a.dst; 
+os.makedirs(DST, exist_ok=True)
 
 TOKENIZER_FILES = ["tokenizer.json", "tokenizer_config.json", "vocab.json", "merges.txt", "special_tokens_map.json", "added_tokens.json",
                    "chat_template.jinja", "generation_config.json"]
-T = os.path.join(DST, "thinker_mlx"); E = os.path.join(DST, "ear")
+T = os.path.join(DST, "thinker_mlx"); 
+E = os.path.join(DST, "ear")
 
 
 def convert_32b_w4():
     # 1) thinker -> an mlx_lm text model (4-bit, same weights)
-    T = os.path.join(DST, "thinker_mlx"); os.makedirs(T, exist_ok=True)
-    c = json.load(open(f"{SRC}/config.json")); t = c["text_config"]
+    T = os.path.join(DST, "thinker_mlx"); 
+    os.makedirs(T, exist_ok=True)
+    c = json.load(open(f"{SRC}/config.json")); 
+    t = c["text_config"]
     cfg = {"model_type": "qwen3", "architectures": ["Qwen3ForCausalLM"], "hidden_size": t["hidden_size"], "num_hidden_layers": t["num_hidden_layers"],
            "intermediate_size": t["intermediate_size"], "num_attention_heads": t["num_attention_heads"], "num_key_value_heads": t["num_key_value_heads"],
            "head_dim": t["head_dim"], "rms_norm_eps": t["rms_norm_eps"], "vocab_size": t["vocab_size"], "rope_theta": t["rope_parameters"]["rope_theta"],
@@ -31,20 +41,28 @@ def convert_32b_w4():
     json.dump(cfg, open(f"{T}/config.json", "w"), indent=1)
     for f in ["tokenizer.json", "tokenizer_config.json", "vocab.json", "merges.txt", "special_tokens_map.json", "added_tokens.json", "chat_template.jinja",
               "generation_config.json"]:
-        if os.path.exists(f"{SRC}/{f}"): shutil.copy(f"{SRC}/{f}", T)
+        if os.path.exists(f"{SRC}/{f}"): 
+            shutil.copy(f"{SRC}/{f}", T)
+
     wmap = {}; n = 0; proj = {}
     shards = sorted(glob.glob(f"{SRC}/model-w4-*.safetensors"))
     for i, sf in enumerate(shards):
-        W = mx.load(sf); out = {}
+        W = mx.load(sf); 
+        out = {}
         for k, v in W.items():
             if k.startswith("multi_modal_projector."): proj[k] = v; continue
             if not k.startswith("language_model."): continue
             k = k[len("language_model."):]
-            if k.endswith(".weight_packed"): out[k[:-len(".weight_packed")] + ".weight"] = v.view(mx.uint32)
+            if k.endswith(".weight_packed"): 
+                out[k[:-len(".weight_packed")] + ".weight"] = v.view(mx.uint32)
             elif k.endswith(".weight_scale"):
-                b = k[:-len(".weight_scale")]; out[b + ".scales"] = v; out[b + ".biases"] = (v * -8).astype(v.dtype)
-            elif k.endswith(".weight_shape"): continue
-            else: out[k] = v
+                b = k[:-len(".weight_scale")]; 
+                out[b + ".scales"] = v; 
+                out[b + ".biases"] = (v * -8).astype(v.dtype)
+            elif k.endswith(".weight_shape"): 
+                continue
+            else: 
+                out[k] = v
         if out:
             name = f"model-{n:05d}.safetensors"; mx.save_safetensors(f"{T}/{name}", out); n += 1
             for k in out: wmap[k] = name
@@ -52,10 +70,13 @@ def convert_32b_w4():
     json.dump({"metadata": {}, "weight_map": wmap}, open(f"{T}/model.safetensors.index.json", "w"))
 
     # 2) ear = audio tower + projector (the projector lives in the main shards; the copy under thinker/audio/ is stale and is NOT used)
-    E = os.path.join(DST, "ear"); os.makedirs(E, exist_ok=True)
+    E = os.path.join(DST, "ear"); 
+    os.makedirs(E, exist_ok=True)
     W = {k: v for k, v in mx.load(f"{SRC}/audio/model.safetensors").items() if k.startswith("audio_tower.")}
-    W.update(proj); mx.save_safetensors(f"{E}/ear.safetensors", W)
-    ac = json.load(open(f"{SRC}/audio/config.json")); json.dump(ac, open(f"{E}/config.json", "w"), indent=1)
+    W.update(proj); 
+    mx.save_safetensors(f"{E}/ear.safetensors", W)
+    ac = json.load(open(f"{SRC}/audio/config.json")); 
+    json.dump(ac, open(f"{E}/config.json", "w"), indent=1)
     for f in glob.glob(f"{SRC}/audio/*.json"):
         if os.path.basename(f) != "config.json": shutil.copy(f, E)
     print("ear", len(W), "tensors", flush=True)
